@@ -62,19 +62,23 @@ public abstract class LaserOutput extends Thread
         }
     }
 
-    public int getIntensity()
+    /**
+     * @return the “master” intensity as a fraction: 0 is off, 1 is full power
+     */
+    public float getIntensity()
     {
-        return (int) (intensityFactor * 255);
+        return intensityFactor;
     }
 
     /**
-     * Set “master” intensity (0-255)
+     * Set the “master” intensity as a fraction: 0 is off, 1 is full power. Values outside that range are clamped.
+     * Point colours themselves stay 0-255; they are scaled by this factor when they're sent out.
      *
-     * @param intensity
+     * @param intensity fraction between 0 and 1
      */
     public void setIntensity(float intensity)
     {
-        this.intensityFactor = intensity / 255f;
+        this.intensityFactor = Math.max(0f, Math.min(1f, intensity));
     }
 
     public int getCurrentFramePointCount()
@@ -224,24 +228,22 @@ public abstract class LaserOutput extends Thread
             (int) ((-point.getY() + 1) * (safetyZone.height - 1) / 2)) & 0xff) / 255f;
     }
 
-    private List<IldaPoint> applyBounds(List<IldaPoint> points)
+    /**
+     * Prepares points for sending: applies the output options, the intensity and the bounds. Works on copies, so the
+     * points passed in are never modified. That matters because the output thread calls this again for the same
+     * points until a new frame arrives, and because those points can still be in use elsewhere (for example in a
+     * preview).
+     */
+    protected List<IldaPoint> transform(List<IldaPoint> points)
     {
-
-        /*
-         * 4-points polynomial mapping algorithm courtesy of Daniele Mortari and David Arnas:
-         * Mortari, D.; Arnas, D. Bijective Mapping Analysis to Extend the Theory of Functional Connections to
-         * Non-Rectangular 2-Dimensional Domains. Mathematics 2020, 8, 1593. https://doi.org/10.3390/math8091593
-         */
-
-        List<IldaPoint> output = new ArrayList<>();
+        for (OutputOption option: options)
+        {
+            points = option.transform(points);
+        }
+        List<IldaPoint> output = new ArrayList<>(points.size());
         for (IldaPoint point: points)
         {
-            PVector   position = point.getPosition();
-            float     newX     = calculateMapX(position.x, position.y);
-            float     newY     = calculateMapY(position.x, position.y);
-            IldaPoint newPoint = new IldaPoint(point);
-            newPoint.setPosition(newX, newY, point.getPosition().z);
-            output.add(newPoint);
+            output.add(transformPoint(point));
         }
         return output;
     }
@@ -278,25 +280,34 @@ public abstract class LaserOutput extends Thread
         };
     }
 
-    protected List<IldaPoint> transform(List<IldaPoint> points)
+    /**
+     * Returns a copy of the point with the intensity applied and its position mapped to the bounds. The original
+     * point is left alone: it may still belong to a frame elsewhere in the application.
+     */
+    private IldaPoint transformPoint(IldaPoint point)
     {
-        for (OutputOption option: options)
-        {
-            points = option.transform(points);
-        }
-        for (IldaPoint point: points)
-        {
-            int   colour             = point.getColour();
-            float theIntensityFactor = intensityFactor;
-            theIntensityFactor *= getSafetyZoneIntensity(point);
+        IldaPoint newPoint = new IldaPoint(point);
 
-            float red   = (colour >> 16) & 0xff;
-            float green = (colour >> 8) & 0xff;
-            float blue  = (colour) & 0xff;
-            point.setColour((int) (red * theIntensityFactor), (int) (green * theIntensityFactor),
-                (int) (blue * theIntensityFactor));
-        }
-        return applyBounds(points);
+        // The safety zone is looked up at the position before mapping to the bounds
+        float theIntensityFactor = intensityFactor;
+        theIntensityFactor *= getSafetyZoneIntensity(point);
+        int   colour = point.getColour();
+        float red    = (colour >> 16) & 0xff;
+        float green  = (colour >> 8) & 0xff;
+        float blue   = (colour) & 0xff;
+        newPoint.setColour((int) (red * theIntensityFactor), (int) (green * theIntensityFactor),
+            (int) (blue * theIntensityFactor));
+
+        /*
+         * 4-points polynomial mapping algorithm courtesy of Daniele Mortari and David Arnas:
+         * Mortari, D.; Arnas, D. Bijective Mapping Analysis to Extend the Theory of Functional Connections to
+         * Non-Rectangular 2-Dimensional Domains. Mathematics 2020, 8, 1593. https://doi.org/10.3390/math8091593
+         */
+        PVector position = point.getPosition();
+        float   newX     = calculateMapX(position.x, position.y);
+        float   newY     = calculateMapY(position.x, position.y);
+        newPoint.setPosition(newX, newY, position.z);
+        return newPoint;
     }
 
 }
