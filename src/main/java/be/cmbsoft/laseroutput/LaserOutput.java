@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import be.cmbsoft.ilda.IldaFrame;
 import be.cmbsoft.ilda.IldaPoint;
@@ -20,7 +21,9 @@ public abstract class LaserOutput extends Thread
     {
         STATIC_FPS, STATIC_PPS
     }
-    private final List<OutputOption> options              = new ArrayList<>();
+
+    // Changed from the UI while the output thread applies them
+    private final CopyOnWriteArrayList<OutputOption> options = new CopyOnWriteArrayList<>();
     private final Bounds bounds          = new Bounds();
     private       int                pps                  = 30000;
     private       boolean            paused;
@@ -175,9 +178,29 @@ public abstract class LaserOutput extends Thread
         return this;
     }
 
+    /**
+     * Switches an option on. Options that are already on stay on once (switching INVERT_X on twice doesn't undo it).
+     */
     public void option(OutputOption option)
     {
-        options.add(option);
+        setOption(option, true);
+    }
+
+    public void setOption(OutputOption option, boolean enabled)
+    {
+        if (enabled)
+        {
+            options.addIfAbsent(option);
+        }
+        else
+        {
+            options.remove(option);
+        }
+    }
+
+    public boolean hasOption(OutputOption option)
+    {
+        return options.contains(option);
     }
 
     public void halt()
