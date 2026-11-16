@@ -44,9 +44,9 @@ public abstract class LaserOutput extends Thread
     @Override
     public void run()
     {
-        long lastTime = 0L;
         while (!interrupted)
         {
+            long frameStart = System.currentTimeMillis();
             try
             {
                 if (!paused)
@@ -54,9 +54,7 @@ public abstract class LaserOutput extends Thread
                     projectImpl(points);
                     lastFramePointCount = points.size();
                 }
-                long sleepTime = getSleepTime(lastTime, lastFramePointCount);
-                lastTime = System.currentTimeMillis();
-                sleep(sleepTime);
+                sleep(getSleepTime(frameStart, lastFramePointCount));
             } catch (InterruptedException exception)
             {
                 interrupt();
@@ -230,16 +228,23 @@ public abstract class LaserOutput extends Thread
         return bounds;
     }
 
-    private long getSleepTime(long lastTime, int lastFramePointCount)
+    /**
+     * @param frameStart          time in milliseconds at which the current frame started being processed
+     * @param lastFramePointCount amount of points in the frame that was just sent
+     * @return how long to sleep (in milliseconds) so the next frame starts on time
+     */
+    private long getSleepTime(long frameStart, int lastFramePointCount)
     {
-        long currentTime = System.currentTimeMillis();
+        long elapsed = System.currentTimeMillis() - frameStart;
         switch (mode)
         {
             case STATIC_FPS:
-                return Math.max(0, millisecondsPerFrame - (currentTime - lastTime));
+                return Math.max(0, millisecondsPerFrame - elapsed);
             case STATIC_PPS:
-                long allottedFrameDuration = lastFramePointCount == 0 ? 33 : lastFramePointCount / pps;
-                return Math.max(0, allottedFrameDuration - (currentTime - lastTime));
+                // points / pps is in seconds: convert to milliseconds before dividing to avoid truncating to 0
+                long allottedFrameDuration =
+                    lastFramePointCount == 0 || pps <= 0 ? 33 : (lastFramePointCount * 1000L) / pps;
+                return Math.max(0, allottedFrameDuration - elapsed);
             default:
                 throw new IllegalStateException("Unexpected value: " + mode);
         }

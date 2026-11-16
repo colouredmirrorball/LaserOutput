@@ -26,18 +26,16 @@ public class EtherdreamOutput extends LaserOutput
     @Override
     public void projectImpl(List<IldaPoint> points)
     {
-        List<IldaPoint> transformedPoints = transform(points);
+        Optional<Etherdream> target;
         synchronized (devices)
         {
-            Collection<Etherdream> dreams = devices.values();
-
-            dreams.stream()
-                  .filter(dream -> alias == null || dream.getBroadcast().getMac().endsWith(alias))
-                  .findFirst()
-                  .ifPresent(etherdream -> etherdream.project(transformedPoints, getPps()));
             devices.entrySet().removeIf(entry -> entry.getValue().connectionFailed());
+            target = devices.values()
+                            .stream()
+                            .filter(dream -> alias == null || dream.getBroadcast().getMac().endsWith(alias))
+                            .findFirst();
         }
-
+        target.ifPresent(etherdream -> etherdream.project(transform(points), getPps()));
     }
 
     @Override
