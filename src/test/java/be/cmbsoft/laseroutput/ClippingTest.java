@@ -231,7 +231,7 @@ class ClippingTest
 
         assertEquals(0, finalPoints.size());
 
-        LsxOscOutput output = new LsxOscOutput(1, 10, "127.0.0.1", 10000);
+        LsxOscOutput output = new LsxOscOutput(1, 11, "127.0.0.1", 10000);
         Assertions.assertDoesNotThrow(() -> output.projectImpl(finalPoints));
 
     }
@@ -255,7 +255,7 @@ class ClippingTest
 
         assertEquals(2, finalPoints.size());
 
-        LsxOscOutput output = new LsxOscOutput(1, 10, "127.0.0.1", 10000);
+        LsxOscOutput output = new LsxOscOutput(1, 12, "127.0.0.1", 10000);
         Assertions.assertDoesNotThrow(() -> output.projectImpl(finalPoints));
 
     }
@@ -279,7 +279,7 @@ class ClippingTest
 
 //        List<IldaPoint> finalPoints = optimiser.optimiseSegment(points);
 
-        LsxOscOutput output = new LsxOscOutput(1, 10, "127.0.0.1", 10000);
+        LsxOscOutput output = new LsxOscOutput(1, 13, "127.0.0.1", 10000);
         Assertions.assertDoesNotThrow(() -> output.project(renderer));
 
     }
