@@ -35,10 +35,14 @@ public abstract class LaserOutput extends Thread
     private       List<IldaPoint>    points               = new ArrayList<>();
     private       float  intensityFactor = 1;
     private       PImage safetyZone      = null;
+    private final    StaticDotProtection staticDotProtection  = new StaticDotProtection();
+    private volatile int                 blankedDotPointCount = 0;
 
     protected LaserOutput()
     {
         setName("Laser output");
+        // Safety first: static dot protection is on unless switched off explicitly
+        options.add(OutputOption.BLANK_STATIC_DOTS);
     }
 
     @Override
@@ -140,6 +144,22 @@ public abstract class LaserOutput extends Thread
     public void setSafetyZone(PImage safetyZone)
     {
         this.safetyZone = safetyZone;
+    }
+
+    /**
+     * The settings of the static dot protection, used when the {@link OutputOption#BLANK_STATIC_DOTS} option is on.
+     */
+    public StaticDotProtection getStaticDotProtection()
+    {
+        return staticDotProtection;
+    }
+
+    /**
+     * @return how many points the static dot protection blanked in the frame that was sent last; 0 when it's off
+     */
+    public int getBlankedDotPointCount()
+    {
+        return blankedDotPointCount;
     }
 
     protected abstract void projectImpl(List<IldaPoint> points);
@@ -273,6 +293,10 @@ public abstract class LaserOutput extends Thread
         {
             output.add(transformPoint(point));
         }
+        // Last, so it sees the points as they're sent: bounds can squeeze points together, intensity can switch
+        // them off. The points are copies, so blanking them here doesn't affect the frame elsewhere.
+        blankedDotPointCount =
+            options.contains(OutputOption.BLANK_STATIC_DOTS) ? staticDotProtection.apply(output) : 0;
         return output;
     }
 

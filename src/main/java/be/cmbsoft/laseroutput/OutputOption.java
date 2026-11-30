@@ -29,7 +29,13 @@ public enum OutputOption
             output.add(outPoint);
         }
         return output;
-    });
+    }),
+    /**
+     * Blanks static dots and other spots where the beam dwells too long. See {@link StaticDotProtection}. Unlike the
+     * other options, {@link LaserOutput} applies this one last, after the intensity and the geometric correction, so
+     * it looks at the points as they are actually sent.
+     */
+    BLANK_STATIC_DOTS(UnaryOperator.identity());
 
     private final UnaryOperator<List<IldaPoint>> transformFunction;
 
