@@ -160,7 +160,8 @@ public class EtherdreamWriteDataCommand implements EtherdreamCommand
 
     private short rescale(float f)
     {
-        return (short) ((f * HALF_FULL_SCALE));
+        // Clamped first: casting a value past the edge to a short wraps it around to the other side of the frame
+        return (short) (Math.max(-1f, Math.min(1f, f)) * HALF_FULL_SCALE);
     }
 
     @Override

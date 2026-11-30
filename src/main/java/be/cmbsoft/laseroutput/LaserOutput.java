@@ -34,6 +34,11 @@ public abstract class LaserOutput extends Thread
     private       boolean            interrupted          = false;
     private       List<IldaPoint>    points               = new ArrayList<>();
     private       float  intensityFactor = 1;
+    // Scale and shift of the image inside the bounds; changed from the UI while the output thread applies them
+    private volatile float offsetX = 0;
+    private volatile float offsetY = 0;
+    private volatile float sizeX   = 1;
+    private volatile float sizeY   = 1;
     private       PImage safetyZone      = null;
     private final    StaticDotProtection staticDotProtection  = new StaticDotProtection();
     private volatile int                 blankedDotPointCount = 0;
@@ -84,6 +89,87 @@ public abstract class LaserOutput extends Thread
     public void setIntensity(float intensity)
     {
         this.intensityFactor = Math.max(0f, Math.min(1f, intensity));
+    }
+
+    public float getOffsetX()
+    {
+        return offsetX;
+    }
+
+    public float getOffsetY()
+    {
+        return offsetY;
+    }
+
+    public float getSizeX()
+    {
+        return sizeX;
+    }
+
+    public float getSizeY()
+    {
+        return sizeY;
+    }
+
+    /**
+     * Scales the image inside the bounds, around its centre. 0 to 1, where 1 fills the bounds; values outside that
+     * range are clamped. The offset is clamped again, so a bigger image is pushed back inside the bounds.
+     */
+    public void setSize(float sizeX, float sizeY)
+    {
+        this.sizeX = Math.max(0f, Math.min(1f, sizeX));
+        this.sizeY = Math.max(0f, Math.min(1f, sizeY));
+        setOffset(offsetX, offsetY);
+    }
+
+    /**
+     * Shifts the image inside the bounds, after it was scaled by the size. 1 is half the width or height of the
+     * bounds. The image never leaves the bounds: the offset is clamped to the room the size leaves, 1 - size.
+     */
+    public void setOffset(float offsetX, float offsetY)
+    {
+        this.offsetX = clampOffset(offsetX, sizeX);
+        this.offsetY = clampOffset(offsetY, sizeY);
+    }
+
+    /**
+     * The offset closest to the given one that keeps an image of the given size inside the bounds.
+     */
+    public static float clampOffset(float offset, float size)
+    {
+        float room = Math.max(0f, 1f - size);
+        return Math.max(-room, Math.min(room, offset));
+    }
+
+    /**
+     * Returns a copy of the point with the intensity applied and its position mapped to the bounds. The original
+     * point is left alone: it may still belong to a frame elsewhere in the application.
+     */
+    private IldaPoint transformPoint(IldaPoint point)
+    {
+        IldaPoint newPoint = new IldaPoint(point);
+
+        // The safety zone is looked up at the position before mapping to the bounds
+        float theIntensityFactor = intensityFactor;
+        theIntensityFactor *= getSafetyZoneIntensity(point);
+        int   colour = point.getColour();
+        float red    = (colour >> 16) & 0xff;
+        float green  = (colour >> 8) & 0xff;
+        float blue   = (colour) & 0xff;
+        newPoint.setColour((int) (red * theIntensityFactor), (int) (green * theIntensityFactor),
+            (int) (blue * theIntensityFactor));
+
+        /*
+         * 4-points polynomial mapping algorithm courtesy of Daniele Mortari and David Arnas:
+         * Mortari, D.; Arnas, D. Bijective Mapping Analysis to Extend the Theory of Functional Connections to
+         * Non-Rectangular 2-Dimensional Domains. Mathematics 2020, 8, 1593. https://doi.org/10.3390/math8091593
+         */
+        PVector position = point.getPosition();
+        PVector mapped = mapPosition(position.x, position.y);
+        // Points that were already outside the frame stay on its edge instead of going beyond it
+        newPoint.setPosition(Math.max(-1f, Math.min(1f, mapped.x)), Math.max(-1f, Math.min(1f, mapped.y)),
+            position.z);
+        return newPoint;
     }
 
     public int getCurrentFramePointCount()
@@ -333,33 +419,14 @@ public abstract class LaserOutput extends Thread
     }
 
     /**
-     * Returns a copy of the point with the intensity applied and its position mapped to the bounds. The original
-     * point is left alone: it may still belong to a frame elsewhere in the application.
+     * Where a position (-1 to 1, Y up) ends up when it's sent: scaled by the size, shifted by the offset and mapped
+     * to the bounds.
      */
-    private IldaPoint transformPoint(IldaPoint point)
+    public PVector mapPosition(float x, float y)
     {
-        IldaPoint newPoint = new IldaPoint(point);
-
-        // The safety zone is looked up at the position before mapping to the bounds
-        float theIntensityFactor = intensityFactor;
-        theIntensityFactor *= getSafetyZoneIntensity(point);
-        int   colour = point.getColour();
-        float red    = (colour >> 16) & 0xff;
-        float green  = (colour >> 8) & 0xff;
-        float blue   = (colour) & 0xff;
-        newPoint.setColour((int) (red * theIntensityFactor), (int) (green * theIntensityFactor),
-            (int) (blue * theIntensityFactor));
-
-        /*
-         * 4-points polynomial mapping algorithm courtesy of Daniele Mortari and David Arnas:
-         * Mortari, D.; Arnas, D. Bijective Mapping Analysis to Extend the Theory of Functional Connections to
-         * Non-Rectangular 2-Dimensional Domains. Mathematics 2020, 8, 1593. https://doi.org/10.3390/math8091593
-         */
-        PVector position = point.getPosition();
-        float   newX     = calculateMapX(position.x, position.y);
-        float   newY     = calculateMapY(position.x, position.y);
-        newPoint.setPosition(newX, newY, position.z);
-        return newPoint;
+        float a = x * sizeX + offsetX;
+        float b = y * sizeY + offsetY;
+        return new PVector(calculateMapX(a, b), calculateMapY(a, b));
     }
 
 }
