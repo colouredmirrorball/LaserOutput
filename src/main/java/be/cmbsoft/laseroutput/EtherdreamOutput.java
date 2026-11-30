@@ -30,12 +30,29 @@ public class EtherdreamOutput extends LaserOutput
         synchronized (devices)
         {
             devices.entrySet().removeIf(entry -> entry.getValue().connectionFailed());
-            target = devices.values()
-                            .stream()
-                            .filter(dream -> alias == null || dream.getBroadcast().getMac().endsWith(alias))
-                            .findFirst();
+            target = findTarget();
         }
         target.ifPresent(etherdream -> etherdream.project(transform(points), getPps()));
+    }
+
+    private Optional<Etherdream> findTarget()
+    {
+        return devices.values()
+                      .stream()
+                      .filter(dream -> alias == null || dream.getBroadcast().getMac().endsWith(alias))
+                      .findFirst();
+    }
+
+    /**
+     * How far ahead of the laser the stream to the Etherdream runs, in milliseconds, or -1 when it isn't playing.
+     * It adjusts itself to the network and this machine.
+     */
+    public int getLatency()
+    {
+        synchronized (devices)
+        {
+            return findTarget().map(Etherdream::getLatency).orElse(-1);
+        }
     }
 
     @Override

@@ -2,12 +2,16 @@ package be.cmbsoft.laseroutput.etherdream;
 
 import java.net.InetAddress;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import be.cmbsoft.ilda.IldaPoint;
 
 public class Etherdream
 {
+    private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+
     private final EtherdreamCommunicationThread thread;
     private       EtherdreamBroadcast           broadcast;
     private       boolean                       connectionFailed = false;
@@ -43,6 +47,12 @@ public class Etherdream
         thread.project(points, pps);
     }
 
+    public static void logException(Exception exception)
+    {
+        log("Exception: " + exception);
+        exception.printStackTrace();
+    }
+
     public void stop()
     {
         thread.halt();
@@ -66,12 +76,16 @@ public class Etherdream
     public static void log(String message)
     {
         //TODO improve logging somehow
-        System.out.println(message);
+        System.out.println(LocalTime.now().format(LOG_TIME) + " [" + Thread.currentThread().getName() + "] " + message);
     }
 
-    public static void logException(Exception exception)
+    /**
+     * How far ahead of the laser the stream runs, in milliseconds, or -1 when not playing. It adjusts itself to the
+     * network and this machine.
+     */
+    public int getLatency()
     {
-        exception.printStackTrace();
+        return thread.getLatency();
     }
 
     public String getMac()

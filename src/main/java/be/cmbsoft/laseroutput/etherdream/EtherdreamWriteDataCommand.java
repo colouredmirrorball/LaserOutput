@@ -20,6 +20,15 @@ public class EtherdreamWriteDataCommand implements EtherdreamCommand
 
     public EtherdreamWriteDataCommand(List<IldaPoint> points)
     {
+        this(points, false);
+    }
+
+    /**
+     * @param rateChange set the rate change bit on the first point, so the DAC switches to the rate queued earlier
+     *                   with a 'q' command when it plays that point
+     */
+    public EtherdreamWriteDataCommand(List<IldaPoint> points, boolean rateChange)
+    {
         this.points = points;
         ByteBuffer buffer = ByteBuffer.allocate(points.size() * 18 + 3);
         buffer.order(ByteOrder.LITTLE_ENDIAN);
@@ -50,6 +59,7 @@ public class EtherdreamWriteDataCommand implements EtherdreamCommand
         };
          */
 
+        boolean firstPoint = true;
         for (IldaPoint point : points)
         {
             /*
@@ -60,7 +70,8 @@ public class EtherdreamWriteDataCommand implements EtherdreamCommand
             point rate is not changed.
             * Other bits: reserved for future expansion to support extra TTL outputs, etc.
             */
-            buffer.putShort((short) 0);
+            buffer.putShort((short) (firstPoint && rateChange ? 0x8000 : 0));
+            firstPoint = false;
 
             PVector position = point.getPosition();
             buffer.putShort(rescale(position.x));
