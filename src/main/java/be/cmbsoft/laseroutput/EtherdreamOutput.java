@@ -58,7 +58,10 @@ public class EtherdreamOutput extends LaserOutput
     @Override
     public void halt()
     {
-        devices.values().forEach(Etherdream::stop);
+        synchronized (devices)
+        {
+            devices.values().forEach(Etherdream::stop);
+        }
         EtherdreamDiscoverer.stop();
         super.halt();
     }
@@ -66,13 +69,19 @@ public class EtherdreamOutput extends LaserOutput
     @Override
     public boolean isConnected()
     {
-        return alias == null ? !devices.isEmpty() :
-            Optional.ofNullable(devices.get(alias)).map(device -> !device.stale()).orElse(false);
+        synchronized (devices)
+        {
+            return alias == null ? !devices.isEmpty()
+                : Optional.ofNullable(devices.get(alias)).map(device -> !device.stale()).orElse(false);
+        }
     }
 
     public int getDetectedDevicesAmount()
     {
-        return devices.size();
+        synchronized (devices)
+        {
+            return devices.size();
+        }
     }
 
     public String getAlias()
@@ -87,9 +96,15 @@ public class EtherdreamOutput extends LaserOutput
         return this;
     }
 
+    /**
+     * A snapshot: the discoverer keeps adding devices on its own thread.
+     */
     public Collection<Etherdream> getDetectedDevices()
     {
-        return devices.values();
+        synchronized (devices)
+        {
+            return List.copyOf(devices.values());
+        }
     }
 
 }

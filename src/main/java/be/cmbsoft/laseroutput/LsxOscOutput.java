@@ -63,6 +63,10 @@ public class LsxOscOutput extends LaserOutput {
 
         int max = 32767;
         for (int i = 0; i < Math.min(pointCount, 4096); i++) {
+            if (i >= points.size())
+            {
+                break;
+            }
             IldaPoint point = points.get(i);
             if (point == null) {
                 // Suspicious! Points shouldn't be null here. This could mean a concurrency issue and flickering output.

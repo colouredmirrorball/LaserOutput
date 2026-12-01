@@ -15,6 +15,8 @@ import static be.cmbsoft.laseroutput.etherdream.Etherdream.logException;
 /**
  * This class will listen to incoming broadcasts sent every second by the device. It will discover new devices and
  * update the status of existing devices.
+ * <p>
+ * It runs on its own daemon thread: nothing waits for it, and it never keeps the JVM alive.
  */
 
 public enum EtherdreamDiscoverer implements Runnable
@@ -24,7 +26,8 @@ public enum EtherdreamDiscoverer implements Runnable
     private static final int  PORT                  = 7654;
     private static final int  MAX_RETRY_INTERVAL_MS = 5000;
     /**
-     * Devices broadcast every second: after this long without any broadcast, something is wrong.
+     * Devices broadcast every second: after this long without any broadcast from a device that was heard before,
+     * something is wrong.
      */
     private static final int  SILENCE_WARNING_MS    = 5000;
     private static final long SILENCE_REPEAT_NANOS  = 30_000_000_000L;
@@ -36,60 +39,99 @@ public enum EtherdreamDiscoverer implements Runnable
     private static final Map<String, Etherdream> devices = new HashMap<>();
     private static final Map<String, Long> lastHeard = new HashMap<>();
 
-    private volatile boolean interrupted         = true;
-    private          int     attemptIntervalTime = 1;
+    /**
+     * The thread that is currently supposed to listen, null when stopped. A thread that is no longer this one
+     * quits, so a restart right after a stop can't end up with two listeners.
+     */
+    private volatile Thread         thread;
+    /**
+     * The socket being listened on, closed by {@link #stop()} so the listener stops right away.
+     */
+    private volatile DatagramSocket socket;
 
-    public static void startIfYouWerent()
+    public static synchronized void startIfYouWerent()
     {
-        if (INSTANCE.interrupted)
+        if (INSTANCE.thread == null)
         {
-            new Thread(INSTANCE).start();
+            Thread listener = new Thread(INSTANCE, "Etherdream discoverer");
+            listener.setDaemon(true);
+            INSTANCE.thread = listener;
+            listener.start();
         }
     }
 
+    /**
+     * The devices found so far. Synchronize on the returned map when using it, the discoverer adds to it.
+     */
     public static Map<String, Etherdream> getDevices()
     {
         return devices;
     }
 
-    public static void stop()
+    public static synchronized void stop()
     {
-        INSTANCE.interrupted = true;
+        Thread listener = INSTANCE.thread;
+        INSTANCE.thread = null;
+        if (listener != null)
+        {
+            // Ends a retry wait right away
+            listener.interrupt();
+        }
+        DatagramSocket current = INSTANCE.socket;
+        if (current != null)
+        {
+            current.close();
+        }
     }
 
     @Override
     public void run()
     {
-        interrupted = false;
-        Thread.currentThread().setName("Etherdream discoverer");
-        boolean bindFailureLogged = false;
-        while (!interrupted)
+        boolean bindFailureLogged   = false;
+        int     attemptIntervalTime = 1;
+        while (running())
         {
-            try (DatagramSocket socket = new DatagramSocket(PORT))
+            try (DatagramSocket listening = new DatagramSocket(PORT))
             {
-                // Lets the loop notice a stop request, and report when no broadcasts come in
-                socket.setSoTimeout(SILENCE_WARNING_MS);
-                log("Listening for Etherdream broadcasts on UDP port " + PORT + " (" + socket.getLocalSocketAddress()
+                socket = listening;
+                if (!running())
+                {
+                    // stop() came in before the socket was published, so it couldn't close it
+                    break;
+                }
+                // Lets the loop report when known devices stop broadcasting
+                listening.setSoTimeout(SILENCE_WARNING_MS);
+                log("Listening for Etherdream broadcasts on UDP port " + PORT + " (" + listening.getLocalSocketAddress()
                     + ")");
                 bindFailureLogged = false;
                 attemptIntervalTime = 1;
-                listen(socket);
+                listen(listening);
             }
             catch (BindException exception)
             {
                 if (!bindFailureLogged)
                 {
                     log("Can't listen for Etherdream broadcasts: UDP port " + PORT + " is in use, by another program "
-                        + "that talks to Etherdreams, another instance of this one, or a discoverer here that is "
-                        + "still stopping. Retrying every " + MAX_RETRY_INTERVAL_MS / 1000 + " s at most. "
-                        + exception.getMessage());
+                        + "that talks to Etherdreams or another instance of this one. Retrying every "
+                        + MAX_RETRY_INTERVAL_MS / 1000 + " s at most. " + exception.getMessage());
                     bindFailureLogged = true;
                 }
                 attemptIntervalTime = Math.min(attemptIntervalTime * 2, MAX_RETRY_INTERVAL_MS);
             }
             catch (IOException exception)
             {
-                logException(exception);
+                // Closing the socket is how stop() ends a receive, that's not an error
+                if (running())
+                {
+                    logException(exception);
+                }
+            } finally
+            {
+                socket = null;
+            }
+            if (!running())
+            {
+                break;
             }
             try
             {
@@ -98,32 +140,54 @@ public enum EtherdreamDiscoverer implements Runnable
             catch (InterruptedException e)
             {
                 Thread.currentThread().interrupt();
-                interrupted = true;
+                break;
             }
         }
         log("Stopped listening for Etherdream broadcasts");
     }
 
-    private void listen(DatagramSocket socket) throws IOException
+    private static boolean hasKnownDevices()
+    {
+        synchronized (devices)
+        {
+            return !devices.isEmpty();
+        }
+    }
+
+    private static String knownDevices()
+    {
+        synchronized (devices)
+        {
+            return String.join(", ", devices.keySet());
+        }
+    }
+
+    private boolean running()
+    {
+        return thread == Thread.currentThread();
+    }
+
+    private void listen(DatagramSocket listening) throws IOException
     {
         long lastBroadcast      = System.nanoTime();
         long lastSilenceWarning = 0;
-        while (!interrupted)
+        while (running())
         {
             byte[]         buffer   = new byte[512];
             DatagramPacket response = new DatagramPacket(buffer, buffer.length);
             try
             {
-                socket.receive(response);
+                listening.receive(response);
             }
             catch (SocketTimeoutException timeout)
             {
                 long now = System.nanoTime();
-                if (now - lastSilenceWarning >= SILENCE_REPEAT_NANOS)
+                // Not having any Etherdream is normal, only warn when devices that were there went quiet
+                if (hasKnownDevices() && now - lastSilenceWarning >= SILENCE_REPEAT_NANOS)
                 {
                     lastSilenceWarning = now;
                     log("No Etherdream broadcast received for " + (now - lastBroadcast) / 1_000_000_000L + " s. "
-                        + "Known devices: " + knownDevices() + ". Is the Etherdream on, on this network, and does "
+                        + "Known devices: " + knownDevices() + ". Are they still on and on this network, and does "
                         + "the firewall let UDP port " + PORT + " in?");
                 }
                 continue;
@@ -138,14 +202,6 @@ public enum EtherdreamDiscoverer implements Runnable
                 continue;
             }
             handleBroadcast(response.getAddress(), buffer, now);
-        }
-    }
-
-    private static String knownDevices()
-    {
-        synchronized (devices)
-        {
-            return devices.isEmpty() ? "none" : String.join(", ", devices.keySet());
         }
     }
 
