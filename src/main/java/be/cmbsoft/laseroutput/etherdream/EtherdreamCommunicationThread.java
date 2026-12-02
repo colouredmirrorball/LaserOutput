@@ -107,9 +107,9 @@ public class EtherdreamCommunicationThread extends Thread
     private volatile double             latencyMillis       = latencyFor(INITIAL_STALL_MS);
     private          double             lastLoggedLatency   = latencyMillis;
     // The number of points in the 'd' command waiting for its reply, 0 when another command is
-    private          int                inFlightPoints;
+    private       int inFlightPoints;
     // Only touched by the render thread
-    private          int                lastLoggedFrameSize = 0;
+    private final int lastLoggedFrameSize = 0;
 
     EtherdreamCommunicationThread(InetAddress address, Etherdream etherdream)
     {
@@ -386,23 +386,11 @@ public class EtherdreamCommunicationThread extends Thread
     {
         this.targetPps = pps;
         List<IldaPoint> frame = points == null || points.isEmpty() ? null : new CopyOnWriteArrayList<>(points);
-        logFrameSizeChange(frame == null ? 0 : frame.size());
         if (frame != null)
         {
             lastFrameTime = System.nanoTime();
         }
         this.nextFrame = frame;
-    }
-
-    private void logFrameSizeChange(int size)
-    {
-        int previous = lastLoggedFrameSize;
-        if (Math.abs(size - previous) <= Math.max(200, previous / 4))
-        {
-            return;
-        }
-        lastLoggedFrameSize = size;
-        log("Frame size changed from " + previous + " to " + size + " points");
     }
 
     /**
